@@ -32,9 +32,9 @@
   // Restore tracking directly from PDF showText glyphs and text-state operators.
   // PDF.js versions disagree on whether to insert spaces, split words or join them.
   // Match the complete source run, allowing any of these extraction shapes.
-  function operatorTrackedLayout(run){
-    const size=Math.abs(Number(run.textFontSize)),tracking=Number(run.charSpacing)/size;
-    if(!Number.isFinite(tracking)||tracking<.075||tracking>.8)return null;
+  function operatorTrackedLayout(run,override){
+    const size=Math.abs(Number(run.textFontSize))||1,tracking=override??Number(run.charSpacing)/size;
+    if(!Number.isFinite(tracking)||tracking<0||tracking>.8)return null;
     const chars=[];let pos=0;
     for(const g of run.glyphs||[]){
       if(typeof g==='number'){pos-=g/1000;continue;}
@@ -52,7 +52,7 @@
   }
   function restoreOperatorTracking(elements,runs){
     const ordered=[...elements].sort((a,b)=>a.y-b.y||a.x-b.x),used=new Set(),out=[];
-    const source=runs.map(run=>({...run,layout:operatorTrackedLayout(run)})).filter(r=>r.layout).sort((a,b)=>b.layout.chars.length-a.layout.chars.length);
+    const source=runs.filter(run=>Number.isFinite(run.textFontSize)).map(run=>({...run,layout:operatorTrackedLayout(run,0)})).filter(r=>r.layout).sort((a,b)=>b.layout.chars.length-a.layout.chars.length);
     for(let i=0;i<ordered.length;i++){
       const first=ordered[i];if(used.has(first))continue;
       if(first.originalLines?.length||Math.abs(first.rotation||0)>.1){out.push(first);continue;}
@@ -61,20 +61,30 @@
         if(r.font!==first.pdfFont)continue;
         const layout=r.layout,compact=compactText(layout.text),firstCompact=compactText(first.text);
         if(!firstCompact||!compact.startsWith(firstCompact))continue;
-        const items=[],visible=layout.chars.filter(c=>c.char!==' ');
+        const items=[],offsets=[];
         const scale=first.horizontalSize||first.fontSize;
         let joined='',offset=0;
         for(let j=i;j<ordered.length&&joined.length<compact.length;j++){
           const e=ordered[j],piece=compactText(e.text);
           if(!piece||used.has(e)||e.pdfFont!==first.pdfFont||Math.abs(e.y-first.y)>.3||Math.abs(e.fontSize-first.fontSize)>.15||Math.abs(e.rotation||0)>.1||!compact.startsWith(joined+piece))break;
-          // Match the next extracted part's position to the actual source glyph.
-          if(Math.abs(e.x-first.x-visible[offset].pos*scale)>Math.max(.55,scale*.14))break;
-          items.push(e);joined+=piece;offset+=[...piece].length;
+          items.push(e);offsets.push(offset);joined+=piece;offset+=[...piece].length;
         }
         if(joined!==compact||!items.length)continue;
-        const width=layout.width*scale,observed=items.at(-1).x+items.at(-1).width-first.x;
-        if(Math.abs(width-observed)>Math.max(1.1,scale*.55))continue;
-        found={items,layout,scale,color:r.color};break;
+        const observed=items.at(-1).x+items.at(-1).width-first.x;
+        // Older PDF.js can flatten a complete tracked line into a single item
+        // and omit charSpacing state. Infer it from the full measured extent.
+        const inferred=(observed/scale-layout.width)/(layout.chars.length-1);
+        const explicit=Number(r.charSpacing)/(Math.abs(Number(r.textFontSize))||1);
+        const choices=[explicit,inferred].filter(t=>Number.isFinite(t)&&t>=.075&&t<=.8);
+        let exact=null;
+        for(const t of choices){
+          const candidate=operatorTrackedLayout(r,t),visible=candidate.chars.filter(c=>c.char!==' ');
+          if(Math.abs(candidate.width*scale-observed)>Math.max(1.1,scale*.55))continue;
+          if(!items.every((e,j)=>Math.abs(e.x-first.x-visible[offsets[j]].pos*scale)<=Math.max(.8,scale*.22)))continue;
+          exact=candidate;break;
+        }
+        if(!exact)continue;
+        found={items,layout:exact,scale,color:r.color};break;
       }
       if(!found){out.push(first);continue;}
       const {items,layout,scale,color}=found;items.forEach(e=>used.add(e));
