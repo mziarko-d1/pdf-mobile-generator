@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PDF mobile generator · Illustrator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=20261013-closing-1">
+  <link rel="stylesheet" href="semantic-system.css?v=20261008-3">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
+<link rel="stylesheet" href="artwork-system.css?v=20261021-5">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <header class="brand-header">
+      <img class="brand-mark" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAN0AAADGCAYAAABW1YVCAAAVlklEQVR4nO2dTUxbWZbH/w9wGxOGrx7iUWy5GPGxKqspKbBCwaW0VJFYtFOzKm+aTK9GFamxVAtvRk1ppJalKcmUVNKs0qE2qVVXuRaRkkVJpsQKsnDJtaoQDUEmmlBdgGmCoQm8Wfg+8mL88T7ufZ/nJyGM/T4u4L/Pueece64kyzIIwm7S5ewIgBEj5+aimQLPsYhGItERolAJaQDAJHs6oTpkVsBtV9j3IoB9AAUAm7loZlPAvQxBoiNMkS5nJ1ETVQJvxDUC4B17RtSSFdREWARQyEUz+3YMgkRHaIKJawQ1USmPf2PXeDixAiAPIG+lJSTREZdIl7MJvBHWJMS4gU7jBwDLAJZFW0ASnc9hFmwSNfdwEu63Xjz4EsCiKOtHovMR6XJ2AG/ElYA/LJgZVgDM8xYfic7D1FmxBJwZ3HADXwJY4OV2kug8hGoulmBf/faNxnNUULN6ebMXItG5GCYy5YtcRWv4FjXx7Ru9AInORZDIHMNzAMlcNFM0cjKJzsGQyBxNBUDCiPBIdA6CROZK7uSimWU9J5DobIRFFxOgwIfbua0nwEKisxCWJ0uCQvheQ5erSaITDLNmSfZF1R7epQJgREtUs0v8WPxFnTVLglxGv9CPWvF0ot2BZOk4wNaNJdkXBUD8zae5aGax1QEkOoMwt3EeNaHR3IxQ816r+R25lzpIl7NJvLFo5DYSzVhCCzeTLF0bSGiEQZrm78jSNYCERnBgEbVFsZcgS8dgc7QFkNAIfjS0dr62dCzquAAKhhBiWEQDa+c7S6fKoy2AktWEeN6v78vpG0vHionnAfze3pEQPmMBtbZ/F3ja0jGrNo/aL07uI2EXg+ryME9aOrJqhMNIQjW385To0uXsPGiuRjiPJFSic717yVzIBfZFoX7CqVy4mK61dCzcvwjKqxHuIIHaKgT3iU4lNpqvEW4iAbeJjsRGuJyE8sDxoiOxER7hIrjn2EAKiY3wIO/nopmC4yydKhr5J3tHQhDcmQTgLNGxPNsSKBpJeJMRwCFzOlZBsgRKahPeZhKwWXTMlVwE8Ec7x0EQFjEJ2Cg6tjp7GeRKEv6hH7Ahesms2zKA31l6Y4JwBu91WHk3Zt02QYIj/MuAJe4lzd0I4gLxomMNf5ZBkUmCAIBJoe4ly7sVQIIjiAuEWbp0ObsEcicJ4hLcRUfRSYJoCd85HRNcAeROEkQz+M3pWMCkCBIcQbSEi6VjgiuAqksIoi2mLR0JjiD0YUp0JDiC0I9h0bGV3QWQ4AhCF4ZEx6KUeZDgCEI3Ri1dHhSlJAhD6BZdupxdBjDLfygE4Q90iY7VUlJ3LoIwgWbRsUjlkrCREIRP0GPplkGBE4IwS1GT6NLl7CIocEIQPNhvWwbG3ErHNn6NBMKI/Ooqhjr7EQmEEeoIAgBGgzFJfdzeWUXefV0BAGyf7qB6foyNk62LxwRhFVpqL5dED0IPoY5uxEPjiHdP4N3QuNT+jBqDnf3SYGfNOx4NxgAAH7DXXpzuyBsnWyhVf8LGyRb3MROEmpbdwFi08r5lo2nBWDCG6StxTPXENQvNCHtnFXntVQlrRyUolpEgOJJuKjpWdVIE8I6FA7rEWDCGW30zl9zFZuydVeTtf+xg+/TlW88rbuhgZ79m0a4fleRHB6skPoIn77dyLxdgo+CGuvqRGpzTLLb1o5K88vcnl8RWTyQQlm/1zWhyTad64tJUTxyPD1blRwerGkdOEK1paOmYlduETSmC2d4pJAduarZIf/nla7lU/UnXPaavxPHR4Jzme7w43ZEf7D5sK2qCaMP7zVIGC7BBcKGObvzh1/+mS3CfvbyvW3AAsPaqhK/2Hmpub30tcFX6JHxHmr4S130vglDRNE83b+UogJrg7g6ndEUkHx+symYsz9qrEr4/fKKrr/xHg3PS7YHfGr4n4W9y0cz+JdGxiKWlc7lIIIy7wylcC1zVLLi9swqXeZaRa9zovS6lhuZM35vwJ40sXdLKAYQ6uvGHf/5Ql+AAYOXvT7jcv3p+rNvaAbUgCwmP0MkKUCc6thrcsn6VikupJ4yvUDrWP49rxtqrkqHzpnri0mzvFLdxEP6g3tIlrbx5anBOt4UDapFEnrmz7dOX2DurGNozLDlwUxpjFS4E0YZN4LLo5q26+2zvlK6giRoRpVpmrvnxcEoKdXRzHA3hUTYBleiYa2nJSoJIIKwrLVCPCNFt/2PH1PmpQZrfEdpQW7qEVTe9PXDT1PkiyrLMJr3fDY1L8dAEp9EQHqUA2CC66StxzaVdzRBRFbJ9as7SAeY/TAh/YLnobvXNmDrfaMCjHTzW1A129lPFCtGUXDRTAJjo2HxOeEJ8+krcUHpAjciK/xenO6YFbfZDxShDXdRJwy0oqwwmrbjZdI+zrQBHaycbzf3pJR6awO2Bm1h7VWpZXRMJhBEPjV+srle7+M9OtmQA2D2rYONkCxsnW7YvZ4qHJhAJXMVYMIahrv5LH9YvTndkZfW/8uVwVpQHloluqKvf9FwO4DP3Ek28e8Jwwl0rDdYZXrLSoY5uTPfEMftP11t6GMo1RgFMsQ/GZydb8qODVUvfzHoWKiv53dFg7KIDwPeHT+SVw3XbPzDaYZno4t18Insi+5nsnlUwyuE674bGpaGufq4JfAWt6wzjoQn8+68/NPwhNxqMSR8Pp7B+VJK/2f9O6N9d70LlZtzovS7d6L2O7w+fyI8OVp3W+6agPFBENyL6jm4IMPAUyVgwhrXX/KzdUFc/bvXNaLICqaE5bm0tpnriUiQQlr/4+QH3N3GooxupwTlNRRLfHz6RlfuHOrpxo/d603Nu9F6X4qFx+d7fvnbk+kdFdEKT4qGObkPlXm6Gl4upR2y19YgfcnHj1VwLXJVSg3PyvV/+yu2akUAYn4TvtB1nM0v76GBVvj1ws+nfZbCzX/okfAdf7T20bH7dhoLygOue483wY20i+/Q2HA010ohJT3sLvbDkv6EFw/VoXbW/flSSH+w+bPha9fwY3+x/h7FgTG41X/1ocE7afV2RHRBo2VcedKTL2YTou0UCV0XfwpEYCePHQxO4O5zCx8MpSY/gPuibkerdtL2zivzsZEvmldvkkfzX0ybjm/3vWr5ePT/WtB7y4+GUZHdKJRfNFJXHrrN0u2fOjkypGers1zRP1Bpl1Eqjfi5jwZh8e+C3ptz8wc5+aSwYM2w1IoGwZsGp53CtKFWf4qPB9tdLDc7hi58faLm1CN56E5jec1wLPCvwnR4OVtPuwyYSCCM1NIc/X1uQkgM3JR6CA4B7v/z1UgBh42QLPOZkRutLQx3dmuZwClrd2Or5saYqpdFgzM5qoaL6hy4AA6Lv6LcgSisUqzZ9JS7k77J+VGqaqth9XcH3h0/kVpG/dhj1WvSuwtBjTXdfV6B0727Frb4Z4fnTJmyqf+iARdUofiQSCF96Lh4aR3LgpiTqg6jdm9VsIMTIuMeCMV1rJ3mU4zWCucciLt2OTfUPlriXfkXZzETN2qsS/uv//kdWSq9408795jEn1jtd0Ns9TWRS2yYXs6j+QbjoGn3a+53d1xV88fMDPD5Y5S68dpaOx5xYTzQ6HprQbR31lvrpSZPYZOn21T8IF12jT3uixqODVXz28j63kL4Tme29rvscPZZOb2Oowc5+y9MHypIeBeGic0BS0tFsn77Ef7+8j/WjkueEx6vIvRGRQBi3+mYMtf0Y0hB04cgl16ILdf4mYT3V82M82H2ISCAseynSa7TIffpKvKEbyKucMBIIW2kMivVPdKHO3yT4oXdusnK4jo881ODI6PxJvYGnCCye8mzWP2FJ9NLLc5ZW6I3CuSnxrwWjLRY9xmb9E5ZYOq3JSy24qb+kGxbcisJMsOLH6lN55XCd42jexuJSwkL9E125aKaYLmeF3nX7dOdin2+zRAJXTSd4rcJrlksPZoIVoY6glwJwm/VPKO6l0HeHExcSWoFff2+AGiUp5KKZzfrnFNEVRd7YQ59amhFVceIWzFg6UWkGG/ih0ZOK6DZF3nn3dcV3wRQ/ftDwxCOVTJuNnrTE0gHueBPyDNKUqk+5XcuPxEPjdg+BB8VGT1omOof0qWgJrxXue2cVU9syE8bX7TmMYqMnO4DLtWEi2DjZ4uJiuqHfCq9dYt2M2XTJtcBVL+z7t9noSXVyvOGkjyd+eTOuHTnfqouGx/Icu1rU80LdF0WNWnQF0YPg8WYUmRznETVbPypp6u3hdXgUBowGY262dk2NmFp0edGjqJ4fm15D5vSCYC3dqfyA1t4l7UgNzbmqCklFsdkLF6KzYl4HACuHT0z/M0T8E3iEqB8frApppe5WeESsBzv7JZfu+7fZ7IX6gudvxY7jTZNQM4joo2m2gmLvrCKTlXsbXmmTqZ64lBpy3eqLQrMX6kWXFzoMRqn6k6lFmyISp2aFfO9vX3MaiXcoVX/iVhTBU3gWlahtNnvBFtEBte69Rrs+iZhcm7nm44NVyss1gWd+dqonLt0dThkWTaijG6mhOSv2Saw0qrlUeEt0uWhmH8CXggcE4M1qaSPwXqcV6ug2HLlcPyqRW9mClUO+aaLRYEz6z3/5D+lW34yuuX0kEMbd4RS33YzaUGz1YqNFrHkhw2jA9ulLfPbyviFrx7OVmtGSoxenO7LZ+anXqZ4fI7//Hfe62w/6ZqQ/X1uQUkNziIcmmgowHppAamgOn4TvCOs12oBCqxcv7WWQi2by6XL2OSzYgxx4Izw9LbeB2lbKvFwXI0nYF6c7QvZs8yIrh+uIh8ZlEasHpnri0pTKXVRWdzTaMlmhen7Cexj1FFu92KxdwzL3YbTAiMUbDcYkve3XGnGrb0b3ph3PTraECI7HBN+KZLKRQNa9X6wJNI0GY9JoMNZ0X4gXpztCV6UzNlu92Ex0S9yH0QZFeHqCK8mBm5KZSOZYMIYP+mZ0CW79qCTMwvEQjBWFwkbc8er5seGpBC8U70Q0zcq/FBqKzsqAiprt05f44ucH+LH6VPM/55PwHUOlQvHQBD4eTukS3Fd7D5tuUmiWSCDMZZJ/o/e6qQ8iLRgtzzIzhzeLKO+kASvtDpBkufHfIF3OjgD4X84D0ozejeqVKGK7ihA92wkrPDvZkh/sPRTS82Soqx/TPXHdFrcdX+09lDdOthqOORfNcLnX44NVee2opPvvonXrY1602tFVAJ/mopnFVgc0FR0ApMvZZQC/5zsm7YQ6ujHbe13XG/LH6lN5+/TlpRKksWAMkUBYV7ph76wiP9h9KGQB7q2+Ge5Ca0a6nH3rn8xLdGoeH6zqSp0MdfUL3a5Z4S+/fM1ly2Yd3M5FM/lWB7TbiXURNopO2d525fCJPNt7HdNX4m2DHu+GxqV3Q+P4wMR9n51sySuHT1zTdcyNKJuozPZOyUZao7dj/agkf7P/nR3R5WK7A1paOsB+a1dPPDSBeGice5LzxemOvPaqhNLxT5a0zpu+EreiMgIALm37e3c4xf0ea0clwykcIx5NM7ROMwRRyUUzA+0O0iK6Edg4t2tFJBCuuY2/uoqhTu2bVbw43ZGr58fYONnC9ukONk62KN/mEJQP1bFgTFMqZ++sIm+cbGHjZAul6lO7/4/f5qKZZLuD2ooOANLl7CKAP5kfk3XUR9d2zyq+bv7qRkId3YgErl58V9g+3UH1/Pjiu4NoG0QB2s/pFJYALABwTQdRN3QfI1qjeCOA+W2bLaKg5SBNG4iwvN2C8bEQhPfRuhBc8649uWhmGRoSfwThUzQ39tK7Vda8zuMJwi8UtB6oS3RsYd6nOgdDEH6goPVA3ZtCsugMuZkE8TYFrQca3Yl1HoK31yIIF/GcBRs1YUh0zM1cMHIuQXiQgp6DDe85zqKZli//IQgHUtBzsGHRMRZgwR4IBOFw8noONiU65sfOg+Z3hH/5Qc98DjBv6ZSl6Qtmr0MQLqWg9wTTogMu5neUvyP8SEHvCZpWGWjFaWvvCEI0Rlbhc7F0KhZAgRXCPxgqEuEqOjahTICER/iDvJGTeFs6imgSfqJg5CSuczo16XJ2ErVBuWbhK0Ho4HkumhkxciJ3S6fAUgkJkMUjvEne6InCRAeQ8AhPkzd6ojD3Ug25moTH0NRqrxlCLZ0CWTzCY+TNnGyJ6AASHuEp8mZOtsS9VEOuJuFyTLmWgIWWToEsHuFy8mYvYLnogAvhjYAqVwj3kTd7AcvdSzXpcnYANVfzN7YNgiC0Y9q1BGyydAq5aGY/F81Mgto+EO4gz+MitopOIRfNzIPW4xHOZ4nHRWx1L+tJl7PzqP1iFNkknIbhWst6HGHpFNgK9ASA5/aOhCAuscTrQo4SHXAR2ZwEdZEmnMUyrws5yr2sJ13OLgH4o93jIHzPlyzuwAXHWTo1uWhmAcBtUCKdsJdlnhdztKVTYPue50H5PMJ6uAVQFBxt6RRy0cwmy+d9bvdYCN+xyPuCrhCdAnM33we5m4Q1VMApIa7GVaIDLvZ1HgHwrb0jIXzAkt6W6VpwxZyuGelyNonaJJeS6YQI/pVtC8cV11k6NbloJo+a1aOcHsGbL0UIDnC5pVNDJWQEZ4RYOcDllk4NKyEbAc31CPMIs3KAhyydGjbXWwLwjr0jIVyKMCsHeMjSqWFzvUnQciFCP0KtHOBRS6eGNUJaAjBr70gIF1ABMCIiTaDG86JTYIGWRZDLSTTn01w0syj6Jp50LxvBAi2TqLmcVNFC1PMcHNfMtcI3lk4NK6BeBO0aS7zhNosFCMeXolNIl7MJ1MRH8z1/s5KLZhJW3czXolNg4lsGzff8SAXApOiIpRoSnQoKtviSdC6aWbLyhiS6BpD4fIOlbqUCia4FJD5PY7lbqUCi0wCJz5NYFq2sh0SnAxKfZ/icdSGwBRKdAVhB9QIo1eBGfmD9dmyDRGcClmqYByXZ3YIltZXtINFxgFW4LKAmQFpE60wqABKsg7itkOg4wvbbS4LmfU7kPScIDiDRCYNcT0dxhxW8OwISnWCY9ZtHzf0k62c9jhIcQKKzFJX1S4LmfqKpAFhwmuAAEp0tqOZ+SQC/s3MsHsUxQZNGkOhshkU+k6hZQNogxTw/AJh3quAAEp2jIAGa5lvUBLdv90BaQaJzKCRA3Vi+RMcoJDoXoBJgElR6Vo/j3cl6SHQugwVhEqgJMAH/piEqABbdYt3UkOhcDuvrmYC/rODnqAlu3+6BGIFE5zFYLlD58pIIlQ0aF+1YeMoTEp3HYSKcRE2Ek3CfO6r0o1x2q2Wrh0TnM1hQZhJvC9Fp1THPARRQ2wm1aO9Q+EOiI5TgzCT7GlE9tkqMFQBF1ISW96LQ1JDoiJYw9xSoWUX19xHod1UVce2z70UAm14XWT0kOoILLIo60OClolfmYrz4f139du2gusRGAAAAAElFTkSuQmCC" alt="Doctor.One">
+      <div><h1>PDF mobile generator</h1><p>Doctor.One · materiały edukacyjne</p></div>
+    </header>
+
+    <section class="admin-bar" id="adminBar">
+      <div class="admin-bar-main">
+        <div>
+          <div class="admin-bar-title">Biblioteka Doctor.One</div>
+          <div id="adminIdentity" class="admin-identity">Tryb standardowy</div>
+        </div>
+        <div class="admin-bar-actions">
+          <button id="adminLogin" class="ghost mini" type="button">Zaloguj jako administrator</button>
+          <button id="adminLogout" class="ghost mini hidden" type="button">Wyloguj</button>
+        </div>
+      </div>
+      <div id="adminAuthStatus" class="admin-auth-status"></div>
+      <div id="adminDeviceBox" class="admin-device-box hidden">
+        <div class="admin-device-label">Kod GitHub</div>
+        <strong id="adminDeviceCode" class="admin-device-code"></strong>
+        <a id="adminDeviceLink" class="admin-device-link" href="https://github.com/login/device" target="_blank" rel="noopener">Otwórz GitHub i potwierdź</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Projekt</h2>
+      <label>Nazwa projektu</label>
+      <input id="projectName" value="Nowy materiał">
+      <div class="actions"><button id="saveProject" class="primary">Zapisz projekt</button><button id="newProject" class="secondary">Nowy</button></div>
+      <label>Zapisane projekty</label>
+      <div class="saved-row"><select id="savedProjects"><option value="">— wybierz —</option></select><button id="loadProject" class="ghost">Otwórz</button><button id="deleteProject" class="danger">Usuń</button></div>
+      <div id="saveStatus" class="status">Projekt zapisuje się lokalnie w tej przeglądarce.</div>
+    </section>
+
+
+    <section class="card" id="templateLibraryCard">
+      <h2>Szablony</h2>
+      <p class="template-library-intro">Wspólne wzorce Doctor.One są dostępne dla każdego. Własne szablony możesz tworzyć lokalnie, a następnie wyeksportować je do publikacji.</p>
+
+      <div class="template-section shared-template-section">
+        <div class="template-section-head">
+          <div>
+            <h3>Szablony Doctor.One</h3>
+            <p>Wspólna biblioteka · widoczna dla wszystkich użytkowników.</p>
+          </div>
+          <span class="template-shared-pill">WSPÓLNE</span>
+        </div>
+        <select id="sharedTemplateFilter">
+          <option value="all">Wszystkie formaty</option>
+          <option value="mobile">Mobile</option>
+          <option value="a4p">A4 pion</option>
+          <option value="a4l">A4 poziom</option>
+          <option value="custom">Własne rozmiary</option>
+        </select>
+        <div id="sharedTemplateStatus" class="status">Ładuję wspólną bibliotekę…</div>
+        <div id="sharedTemplateLibraryList" class="template-library-list"></div>
+      </div>
+
+      <div class="template-section-divider"></div>
+
+      <div class="template-section local-template-section">
+        <div class="template-section-head">
+          <div>
+            <h3>Moje szablony</h3>
+            <p>Tylko w tej przeglądarce. Możesz je później przygotować do publikacji w Doctor.One.</p>
+          </div>
+          <span class="template-local-pill">LOKALNE</span>
+        </div>
+
+        <label>Nazwa szablonu</label>
+        <input id="templateName" type="text" placeholder="np. Patient · artykuł edukacyjny">
+        <label>Format zapisu</label>
+        <select id="templateSaveFormat">
+          <option value="current">Aktualny format projektu</option>
+          <option value="mobile">Mobile · 390 × 844</option>
+          <option value="a4p">A4 pion · 794 × 1123</option>
+          <option value="a4l">A4 poziom · 1123 × 794</option>
+          <option value="custom">Własny rozmiar</option>
+        </select>
+        <div id="templateCurrentFormat" class="template-current-format"></div>
+        <button id="saveAsTemplate" class="primary full" type="button">Zapisz jako mój szablon</button>
+        <div id="templateStatus" class="status">Moje szablony zapisują się lokalnie w tej przeglądarce.</div>
+
+        <label>Moja biblioteka</label>
+        <select id="templateFilter">
+          <option value="all">Wszystkie formaty</option>
+          <option value="mobile">Mobile</option>
+          <option value="a4p">A4 pion</option>
+          <option value="a4l">A4 poziom</option>
+          <option value="custom">Własne rozmiary</option>
+        </select>
+        <div id="templateLibraryList" class="template-library-list"></div>
+        <p class="template-publish-note">Przycisk „Do Doctor.One” pobiera gotowy plik szablonu. Po dodaniu go do wspólnej biblioteki będzie widoczny dla każdego.</p>
+      </div>
+    </section>
+
+    <section class="card" id="contentImportCard">
+      <h2>Importuj treść</h2>
+      <label>URL artykułu</label>
+      <input id="articleImportUrl" type="url" placeholder="https://...">
+      <div class="import-or">lub</div>
+      <label>Plik PDF</label>
+      <input id="articleImportPdf" type="file" accept=".pdf,application/pdf">
+      <label>Szablon</label>
+      <select id="articleImportTemplate">
+        <option value="patient-article">Artykuł edukacyjny · Patient</option>
+        <option value="hcp-article">Artykuł edukacyjny · HCP / Clinical</option>
+        <option value="product-article">Artykuł edukacyjny · Product / Doctor.One</option>
+      </select>
+      <label>Treść</label>
+      <select id="articleImportMode">
+        <option value="full">Pełna treść · bez skracania</option>
+      </select>
+      <label><input id="articleImportAI" type="checkbox"> Automatyczne wyróżnienia AI</label>
+      <p id="articleImportAINote" class="import-note">AI dobiera „Ważne”, „Pamiętaj” i „Uważaj” na podstawie znaczenia tekstu. Treść jest wysyłana do usługi AI; nie jest przepisywana.</p>
+      <button id="fillTemplateFromContent" class="primary full" type="button">Wypełnij szablon</button>
+      <div id="contentImportStatus" class="status">Importer gotowy. Wklej URL albo wybierz PDF.</div>
+      <p class="import-note">Pełna treść jest dzielona na edytowalne ekrany bez skracania. Daty publikacji/aktualizacji są pomijane; źródła i kod końcowy zostają.</p>
+    </section>
+
+    <section class="card">
+      <h2>Moje PDF-y</h2>
+      <div id="savedPdfLibraryList" class="pdf-library-list"></div>
+      <p class="muted">Ta sama nazwa projektu aktualizuje istniejący PDF zamiast tworzyć kolejną kopię.</p>
+    </section>
+
+    <section class="card">
+      <h2>Folder zapisu</h2>
+      <div id="folderStatus" class="folder-status">Nie wybrano folderu.</div>
+      <div class="actions"><button id="chooseFolder" class="secondary">Wybierz folder</button><button id="disconnectFolder" class="ghost">Rozłącz</button></div>
+      <p class="muted">Chrome/Edge: zapis do wybranego folderu nadpisuje plik o tej samej nazwie.</p>
+    </section>
+
+    <section class="card">
+      <h2>Otwórz istniejący AI / PDF / DOCX</h2>
+      <input id="openDocument" type="file" accept=".ai,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <label>Obcy PDF</label>
+      <select id="pdfImportMode"><option value="layout">Układ PDF / AI · edytowalne teksty</option><option value="rebuild">Przebuduj na edytowalne bloki</option><option value="background">Zachowaj strony jako tło + nakładki</option></select>
+      <div id="importStatus" class="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>Format</h2>
+      <select id="format"><option value="mobile">Mobile · 390 × 844</option><option value="a4p">A4 pion · 794 × 1123</option><option value="a4l">A4 poziom · 1123 × 794</option><option value="custom">Własny</option></select>
+      <div id="customSize" class="row hidden"><div><label>Szerokość</label><input id="customW" type="number" value="390"></div><div><label>Wysokość</label><input id="customH" type="number" value="844"></div></div>
+    </section>
+
+    <section class="card">
+      <h2>Brand</h2>
+      <div class="actions"><button id="doctorPreset" class="primary">Doctor.One</button><button id="customPreset" class="secondary">Inny klient</button></div>
+      <div id="brandNote" class="brand-note">Preset Doctor.One · Libre Franklin · ustalona paleta.</div>
+      <label>Szablon / stałe tło stron</label>
+      <input id="templateUpload" type="file" accept="image/*,.pdf,application/pdf">
+      <button id="removeTemplate" class="ghost full">Usuń tło</button>
+    </section>
+
+    <section class="card semantic-system-card">
+      <h2>System wizualny · role kolorystyczne</h2>
+      <p class="semantic-system-intro">Kolor opisuje warstwę narracyjną treści, nie dekorację.</p>
+      <div class="semantic-legend">
+        <div class="semantic-legend-row"><span class="semantic-dot product"></span><div><strong>Product / Doctor.One · #3F506E</strong><small>system, produkt, wdrożenie, platforma, product-led flow</small></div></div>
+        <div class="semantic-legend-row"><span class="semantic-dot patient"></span><div><strong>Patient · #F2CFBD</strong><small>patient experience, journey, risk, patient-side outcome · ikony #D9A081</small></div></div>
+        <div class="semantic-legend-row"><span class="semantic-dot hcp"></span><div><strong>HCP / Clinical · #ACB8E9</strong><small>clinical context, care team, therapy pathway, medical process · ikony #9099CF</small></div></div>
+      </div>
+      <div class="semantic-system-rule">Neutral / white pozostaje domyślne dla treści wspólnych. Mixed-role slajdy mogą łączyć role lokalnie na blokach. Nie dodajemy nowych kolorów semantycznych tylko dla różnorodności wizualnej.</div>
+    </section>
+
+    <section class="card" id="colorsCard">
+      <h2>Kolory materiału</h2>
+      <div class="colors">
+        <label>Nagłówki / Ink <input id="cInk" type="color"></label>
+        <label>Tekst <input id="cBody" type="color"></label>
+        <label>Tło <input id="cBg" type="color"></label>
+        <label>Ważne <input id="cImportant" type="color"></label>
+        <label>Uważaj <input id="cWarning" type="color"></label>
+        <label>Pamiętaj · obrys <input id="cRemember" type="color"></label>
+        <label>Dodatkowy <input id="cAdditional" type="color"></label>
+      </div>
+      <p class="muted">Box ze zdjęciem: X 0 · Y 30 · blur 40 · #AEB8E5 / 30%.</p>
+    </section>
+
+    <section class="card">
+      <h2>Elementy</h2>
+      <div class="palette">
+        <button class="palette-item" draggable="true" data-new-type="paragraph">Tekst<small>przeciągnij na stronę</small></button>
+        <button class="palette-item" draggable="true" data-new-type="bullets">Lista<small>lista kropkowana</small></button>
+        <button class="palette-item" draggable="true" data-new-type="important">Ważne<small>box informacyjny</small></button>
+        <button class="palette-item" draggable="true" data-new-type="warning">Uważaj<small>box ostrzegawczy</small></button>
+        <button class="palette-item" draggable="true" data-new-type="whitecard">Box ze zdjęciem<small>ikona / obraz · tekst duży + mały</small></button>
+        <button id="metricPaletteButton" class="palette-item" draggable="true" data-new-type="metric">Statystyka / ocena<small>duża wartość · procenty · gwiazdki</small></button>
+        <button id="quotePaletteButton" class="palette-item" draggable="true" data-new-type="quote">Cytat<small>ze zdjęciem lub bez · Patient / HCP</small></button>
+        <button id="pageFooterToggle" class="palette-item" type="button">Stopka strony<small>linia + opis + numer strony</small></button>
+        <button class="palette-item" draggable="true" data-new-type="remember">Pamiętaj<small>box z obrysem</small></button>
+        <button id="imagePaletteButton" class="palette-item" type="button" data-new-type="image">Obrazek<small>kliknij, aby wgrać</small></button>
+        <button id="imageTextPaletteButton" class="palette-item" type="button" data-new-type="imageText">Obrazek + tekst<small>kliknij, aby wgrać</small></button>
+        <button class="palette-item columns-palette" draggable="true" data-new-type="columns">Kolumny<small>1 / 2 / 3 · tekst lub obraz</small></button>
+      </div>
+      <div id="pageFooterEditor" class="page-footer-editor hidden">
+        <div class="page-footer-editor-head">
+          <strong>Stopka na wszystkich stronach</strong>
+          <span>linia + opis + numeracja</span>
+        </div>
+        <label>Opis materiału</label>
+        <input id="pageFooterText" type="text" placeholder="puste = nazwa projektu">
+        <label class="checkbox"><input id="pageFooterShowNumber" type="checkbox" checked> Pokaż numer strony</label>
+        <label>Format numeracji</label>
+        <select id="pageFooterNumberMode">
+          <option value="compact">1 / 6</option>
+          <option value="label">Strona 1 / 6</option>
+          <option value="page">Strona 1</option>
+        </select>
+        <label class="checkbox"><input id="pageFooterShowCover" type="checkbox"> Pokaż także na okładce</label>
+        <p class="muted">Domyślnie stopka pojawia się na wszystkich stronach treści. Jeśli opis zostawisz pusty, użyje nazwy projektu.</p>
+      </div>
+      <input id="imageElementUpload" type="file" accept="image/*" hidden>
+      <input id="imageTextElementUpload" type="file" accept="image/*" hidden>
+      <div class="reorder-help">„Obrazek” i „Obrazek + tekst” działają jak wcześniej. „Kolumny” pozwalają zbudować układ 1, 2 lub 3 kolumn; w każdej może być tekst albo obraz.</div>
+    </section>
+
+    <section class="card">
+      <h2>Logo materiału</h2>
+      <input id="materialLogo" type="file" accept="image/*">
+      <p class="muted">Na okładce pojawia się wyłącznie wgrane logo.</p>
+    </section>
+
+    <section class="card">
+      <div class="block-head"><h2>Ekrany</h2><div class="screen-page-actions"><button id="addCover" class="mini secondary">+ Okładka</button><button id="addContent" class="mini secondary">+ Treść</button><button id="addClosing" class="mini secondary">+ Zakończenie</button></div></div>
+      <div id="screenList" class="screen-list"></div>
+    </section>
+
+    <section class="card"><h2>Edytor aktywnego ekranu</h2><div id="editor"></div></section>
+    <div class="actions export-actions"><button id="exportPdf" class="ink">Eksportuj PDF</button><button id="saveAndExport" class="primary">Zapisz + PDF</button></div>
+  </aside>
+
+  <main class="workspace">
+    <div class="workspace-top"><div><h2>Podgląd na żywo</h2><p>Przeciągaj strony i bloki. Zmiany w tekście aktualizują podgląd bez utraty kursora.</p></div><div id="formatMeta" class="muted"></div></div>
+    <div id="canvas" class="canvas"></div>
+  </main>
+</div>
+<script src="app.js?v=20261013-closing-1"></script>
+<script src="semantic-system.js?v=20261013-closing-1"></script>
+<script src="ai-import-config.js"></script>
+<script src="smart-import.js"></script>
+<script src="content-import.js?v=20261013-closing-1"></script>
+<script src="admin-config.js?v=20261008-1"></script>
+<script src="admin-auth.js?v=20261008-1"></script>
+<script src="template-system.js?v=20261008-4"></script>
+<script src="undo-system.js?v=20261013-closing-1"></script>
+<script src="artwork-layout.js?v=20261021-4"></script>
+<script src="artwork-text.js?v=20261021-4"></script>
+<script src="artwork-system.js?v=20261021-5"></script>
+</body>
+</html>
