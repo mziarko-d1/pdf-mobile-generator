@@ -2,7 +2,10 @@
   'use strict';
   let selectedId='',gesture=null;
   const loadedFonts=new Map();
-  const escapeXml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // PDF subset glyph mappings may contain characters forbidden in XML 1.0.
+  const invalidXml=/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
+  const cleanXml=value=>String(value??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu,'\uFFFD');
+  const escapeXml=value=>cleanXml(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const number=(value,fallback=0,min=-10000,max=10000)=>Math.max(min,Math.min(max,Number.isFinite(Number(value))?Number(value):fallback));
   const color=value=>/^#[a-f\d]{6}$/i.test(value)?value:'#1d1e3c';
   const imageData=value=>/^data:image\/(png|jpeg|webp);base64,[a-z\d+/=\s]+$/i.test(value||'')?value:'';
@@ -85,16 +88,25 @@
     return Math.max(number(element.boxHeight,0,0),number(element.fontSize,12)*1.3,linesFor(element).length*number(element.fontSize,12)*number(element.lineHeight,1.5,.5,5));
   }
   function glyphText(text,font){
-    return [...text].map(ch=>(font?.map||{})[ch]||ch).join('');
+    return [...text].map(ch=>{const mapped=font?.map?.[ch];return mapped&&!invalidXml.test(mapped)?mapped:cleanXml(ch);}).join('');
   }
   function glyphMarkup(text,font){
     if(!font||!Object.keys(font.map||{}).length) return escapeXml(text);
-    return [...text].map(ch=>font.map[ch]?escapeXml(font.map[ch]):'<tspan font-family="Arial">'+escapeXml(ch)+'</tspan>').join('');
+    return [...text].map(ch=>{const mapped=font.map[ch];return mapped&&!invalidXml.test(mapped)?escapeXml(mapped):'<tspan font-family="Arial">'+escapeXml(ch)+'</tspan>';}).join('');
   }
   function svgFor(page){
     const artwork=page.artwork,fonts=state.artworkFonts||{};
+    // Include only fonts actually used on this page, not every font in the imported document.
+    const usedFonts=new Set();
+    for(const el of artwork.elements||[]){
+      if(el.kind!=='text')continue;
+      if(el.font)usedFonts.add(el.font);
+      for(const line of el.originalLines||[])if(line.font)usedFonts.add(line.font);
+      for(const run of [...(el.sourceStyles||[]),...(el.textStyles||[])])if(run.font)usedFonts.add(run.font);
+    }
     let css='';
     for(const [key,font] of Object.entries(fonts)){
+      if(!usedFonts.has(key))continue;
       const data=fontData(font.data);
       if(data) css+='@font-face{font-family:'+family(key)+';src:url('+data+');'+(unicodeRange(font.unicodeRange)?'unicode-range:'+font.unicodeRange+';':'')+'}';
     }
@@ -125,7 +137,21 @@
     }
     return '<svg xmlns="http://www.w3.org/2000/svg" width="'+number(artwork.width,595,1)+'" height="'+number(artwork.height,842,1)+'" viewBox="0 0 '+number(artwork.width,595,1)+' '+number(artwork.height,842,1)+'"><style>'+css+'</style>'+body+'</svg>';
   }
-  function svgUrl(page){return 'data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(svgFor(page))));}
+  // Blob URLs avoid browser data-URL limits on multi-page, font-heavy AI files.
+  const liveArtworkUrls=new Set();
+  function svgUrl(page){
+    const url=URL.createObjectURL(new Blob([cleanXml(svgFor(page))],{type:'image/svg+xml;charset=utf-8'}));
+    liveArtworkUrls.add(url);return url;
+  }
+  let cleanupTimer,exportingArtwork=0;
+  function schedulePreviewCleanup(){
+    if(cleanupTimer||exportingArtwork)return;
+    cleanupTimer=setTimeout(()=>{
+      cleanupTimer=null;if(exportingArtwork)return;
+      const active=new Set([...document.querySelectorAll('.artwork-sheet')].map(img=>img.src));
+      for(const url of liveArtworkUrls)if(!active.has(url)){URL.revokeObjectURL(url);liveArtworkUrls.delete(url);}
+    },1000);
+  }
   function ensureFonts(){
     for(const [key,font] of Object.entries(state.artworkFonts||{})){
       const data=fontData(font.data),name=family(key);
@@ -142,7 +168,7 @@
   const basePreview=renderPreview;
   renderPreview=function(){
     if(gesture)return;
-    basePreview();ensureFonts();
+    basePreview();ensureFonts();schedulePreviewCleanup();
     document.querySelectorAll('.artwork-page').forEach(node=>{
       const page=state.screens.find(p=>p.id===node.dataset.selectPage),art=page.artwork;
       const sx=state.w/art.width,sy=state.h/art.height;
@@ -202,7 +228,7 @@
       if(!moved&&Math.hypot(px,py)<3)return;
       moved=true;e.preventDefault();
       draft=resizeElement(original,handle,px*art.width/rect.width,py*art.height/rect.height,art,height);
-      node.querySelector('.artwork-sheet').src=svgUrl({...page,artwork:{...art,elements:art.elements.map(el=>el===element?draft:el)}});
+      node.querySelector('.artwork-sheet').src=svgUrl({...page,artwork:{...art,elements:art.elements.map(el=>el===element?draft:el)}});schedulePreviewCleanup();
       const hit=[...node.querySelectorAll('.artwork-hit')].find(n=>n.dataset.artworkId===id),box=bounds(draft,elementHeight(draft));
       Object.assign(hit.style,{left:box.x*state.w/art.width+'px',top:box.y*state.h/art.height+'px',width:box.width*state.w/art.width+'px',height:box.height*state.h/art.height+'px'});
       drawHandles(node,draft,art);
@@ -406,6 +432,8 @@
   }
   const baseMakePdf=makeEditablePdf;
   makeEditablePdf=async function(){
+    exportingArtwork++;
+    try{
     for(const page of state.screens)for(const el of page.artwork?.elements||[]){
       if(el.link&&!safeLink(el.link))throw Error('Popraw nieprawidłowy link w elemencie „'+String(el.text||'').slice(0,50)+'”.');
     }
@@ -426,7 +454,8 @@
         page.node.addAnnot(doc.context.register(annotation));
       }
     }
-    return doc.save();
+    return await doc.save();
+    }finally{exportingArtwork--;schedulePreviewCleanup();}
   };
   window.PdfArtwork={pageHtml,svgFor,importFile,linesFor,elementHeight,enableSourceGraphics};
   render();
