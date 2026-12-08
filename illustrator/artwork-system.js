@@ -498,14 +498,16 @@
         const canvas=document.createElement('canvas'),vp=viewport;canvas.width=Math.ceil(vp.width);canvas.height=Math.ceil(vp.height);
         await page.render({canvasContext:canvas.getContext('2d'),viewport:vp}).promise;
         const content=await page.getTextContent(),ops=await page.getOperatorList(),OPS=pdfjsLib.OPS;
-        const runs=[];let ink='#000000',fontName='';
+        const runs=[];let ink='#000000',fontName='',textFontSize=1,charSpacing=0,wordSpacing=0;
         const colorStack=[];
         ops.fnArray.forEach((fn,i)=>{
           const args=ops.argsArray[i];
-          if(fn===OPS.save)colorStack.push({ink,fontName});
-          if(fn===OPS.restore&&colorStack.length){const saved=colorStack.pop();ink=saved.ink;fontName=saved.fontName;}
-          if(fn===OPS.setFillRGBColor)ink='#'+Array.from(args).map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
-          if(fn===OPS.setFont)fontName=args[0];
+          if(fn===OPS.save)colorStack.push({ink,fontName,textFontSize,charSpacing,wordSpacing});
+          if(fn===OPS.restore&&colorStack.length){const saved=colorStack.pop();ink=saved.ink;fontName=saved.fontName;textFontSize=saved.textFontSize;charSpacing=saved.charSpacing;wordSpacing=saved.wordSpacing;}
+          if(fn===OPS.setFillRGBColor)ink=typeof args[0]==='string'?args[0]:'#'+Array.from(args).map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+          if(fn===OPS.setFont){fontName=args[0];textFontSize=args[1];}
+          if(fn===OPS.setCharSpacing)charSpacing=args[0];
+          if(fn===OPS.setWordSpacing)wordSpacing=args[0];
           if(fn===OPS.showText){
             const glyphs=(args[0]||[]).filter(g=>typeof g==='object'&&g),key=prefix+'_'+fontName;
             if(!fonts[key]){
@@ -513,7 +515,7 @@
               if(f?.data){let binary='';for(const b of f.data)binary+=String.fromCharCode(b);fonts[key]={data:'data:font/ttf;base64,'+btoa(binary),map:{},advance:{}};}
             }
             if(fonts[key])glyphs.forEach(g=>{if(g.unicode&&g.fontChar)fonts[key].map[g.unicode]=g.fontChar;if(g.unicode&&Number.isFinite(g.width))fonts[key].advance[g.unicode]=g.width/1000;});
-            runs.push({text:glyphs.map(g=>g.unicode||'').join('').normalize('NFKC').trim(),color:ink,font:fontName,glyphs:args[0]||[]});
+            runs.push({text:glyphs.map(g=>g.unicode||'').join('').normalize('NFKC').trim(),color:ink,font:fontName,glyphs:args[0]||[],textFontSize,charSpacing,wordSpacing});
           }
         });
         const elements=[];
@@ -521,7 +523,7 @@
           if(!item.str?.trim())continue;
           const tx=pdfjsLib.Util.transform(viewport.transform,item.transform),size=Math.hypot(tx[2],tx[3]);
           const run=runs.find(r=>r.font===item.fontName&&r.text===item.str.normalize('NFKC').trim());
-          elements.push({id:uid('art'),kind:'text',text:item.str,pdfFont:item.fontName,x:tx[4],y:tx[5],width:Math.max(4,item.width),fontSize:size,lineHeight:1.4,color:run?.color||'#1d1e3c',font:fonts[prefix+'_'+item.fontName]?prefix+'_'+item.fontName:'',rotation:Math.atan2(tx[1],tx[0])*180/Math.PI,fit:true});
+          elements.push({id:uid('art'),kind:'text',text:item.str,pdfFont:item.fontName,horizontalSize:Math.hypot(tx[0],tx[1]),x:tx[4],y:tx[5],width:Math.max(4,item.width),fontSize:size,lineHeight:1.4,color:run?.color||'#1d1e3c',font:fonts[prefix+'_'+item.fontName]?prefix+'_'+item.fontName:'',rotation:Math.atan2(tx[1],tx[0])*180/Math.PI,fit:true});
         }
         layouts.push({width:viewport.width,height:viewport.height,transform:viewport.transform,texts:elements});
         screens.push({id:uid('p'),type:'artwork',title:'Strona '+pageNo,blocks:[],artwork:{version:4,width:viewport.width,height:viewport.height,background:'',elements:restoreTrackedText(elements,runs)}});

@@ -29,7 +29,63 @@
   }
   const compactText=s=>String(s||'').normalize('NFKC').replace(/\s/gu,'');
   const syntheticSpacing=(item,word)=>/\s/u.test(item.text.trim())&&compactText(item.text)===word.text&&item.text.trim()!==word.text;
+  // Restore tracking directly from PDF showText glyphs and text-state operators.
+  // PDF.js versions disagree on whether to insert spaces, split words or join them.
+  // Match the complete source run, allowing any of these extraction shapes.
+  function operatorTrackedLayout(run){
+    const size=Math.abs(Number(run.textFontSize)),tracking=Number(run.charSpacing)/size;
+    if(!Number.isFinite(tracking)||tracking<.075||tracking>.8)return null;
+    const chars=[];let pos=0;
+    for(const g of run.glyphs||[]){
+      if(typeof g==='number'){pos-=g/1000;continue;}
+      if(!g||typeof g.unicode!=='string')continue;
+      const char=g.unicode.normalize('NFKC'),width=Number(g.width)/1000;
+      if([...char].length!==1||!Number.isFinite(width))return null;
+      chars.push({char:/\s/u.test(char)?' ':char,pos,width});
+      pos+=width+tracking+(g.isSpace?Number(run.wordSpacing||0)/size:0);
+    }
+    while(chars[0]?.char===' ')chars.shift();
+    while(chars.at(-1)?.char===' ')chars.pop();
+    if(chars.length<2)return null;
+    const start=chars[0].pos,last=chars.at(-1);
+    return {text:chars.map(c=>c.char).join(''),chars:chars.map(c=>({...c,pos:c.pos-start})),width:last.pos+last.width-start,tracking};
+  }
+  function restoreOperatorTracking(elements,runs){
+    const ordered=[...elements].sort((a,b)=>a.y-b.y||a.x-b.x),used=new Set(),out=[];
+    const source=runs.map(run=>({...run,layout:operatorTrackedLayout(run)})).filter(r=>r.layout).sort((a,b)=>b.layout.chars.length-a.layout.chars.length);
+    for(let i=0;i<ordered.length;i++){
+      const first=ordered[i];if(used.has(first))continue;
+      if(first.originalLines?.length||Math.abs(first.rotation||0)>.1){out.push(first);continue;}
+      let found=null;
+      for(const r of source){
+        if(r.font!==first.pdfFont)continue;
+        const layout=r.layout,compact=compactText(layout.text),firstCompact=compactText(first.text);
+        if(!firstCompact||!compact.startsWith(firstCompact))continue;
+        const items=[],visible=layout.chars.filter(c=>c.char!==' ');
+        const scale=first.horizontalSize||first.fontSize;
+        let joined='',offset=0;
+        for(let j=i;j<ordered.length&&joined.length<compact.length;j++){
+          const e=ordered[j],piece=compactText(e.text);
+          if(!piece||used.has(e)||e.pdfFont!==first.pdfFont||Math.abs(e.y-first.y)>.3||Math.abs(e.fontSize-first.fontSize)>.15||Math.abs(e.rotation||0)>.1||!compact.startsWith(joined+piece))break;
+          // Match the next extracted part's position to the actual source glyph.
+          if(Math.abs(e.x-first.x-visible[offset].pos*scale)>Math.max(.55,scale*.14))break;
+          items.push(e);joined+=piece;offset+=[...piece].length;
+        }
+        if(joined!==compact||!items.length)continue;
+        const width=layout.width*scale,observed=items.at(-1).x+items.at(-1).width-first.x;
+        if(Math.abs(width-observed)>Math.max(1.1,scale*.55))continue;
+        found={items,layout,scale,color:r.color};break;
+      }
+      if(!found){out.push(first);continue;}
+      const {items,layout,scale,color}=found;items.forEach(e=>used.add(e));
+      const element={...first,text:layout.text,originalText:layout.text,color,width:layout.width*scale,letterSpacing:layout.tracking*scale,fit:false,trackedText:true};
+      element.originalLines=[{...element,x:0,y:0,charX:layout.chars.map(c=>c.pos*scale)}];
+      out.push(element);
+    }
+    return out;
+  }
   function restoreTrackedText(elements,runs){
+    elements=restoreOperatorTracking(elements,runs);
     const ordered=[...elements].sort((a,b)=>a.y-b.y||a.x-b.x);
     const source=runs.map(run=>({...run,words:glyphWords(run.glyphs)})).filter(r=>r.words.length).sort((a,b)=>b.words.length-a.words.length);
     const used=new Set(),out=[];
@@ -41,6 +97,7 @@
     }
     for(let i=0;i<ordered.length;i++){
       const first=ordered[i];if(used.has(first))continue;
+      if(first.originalLines?.length){out.push(first);continue;}
       let match=null;
       for(const r of source){
         if(r.font!==first.pdfFont||compactText(first.text)!==r.words[0].text)continue;
