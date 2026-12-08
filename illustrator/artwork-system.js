@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  let selectedId='',gesture=null;
+  let selectedId='',gesture=null,inlineEdit=null,lastTextTap=null;
   const loadedFonts=new Map();
   // PDF subset glyph mappings may contain characters forbidden in XML 1.0.
   const invalidXml=/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
@@ -174,7 +174,7 @@
   }
   const basePreview=renderPreview;
   renderPreview=function(){
-    if(gesture)return;
+    if(gesture||inlineEdit)return;
     basePreview();ensureFonts();schedulePreviewCleanup();
     document.querySelectorAll('.artwork-page').forEach(node=>{
       const page=state.screens.find(p=>p.id===node.dataset.selectPage),art=page.artwork;
@@ -187,11 +187,63 @@
       if(active&&state.selected===page.id)drawHandles(node,active,art);
       node.querySelectorAll('.artwork-hit').forEach(hit=>{
         hit.onclick=e=>{e.stopPropagation();state.selected=page.id;selectedId=hit.dataset.artworkId;renderScreenList();renderEditor();renderPreview();};
-        hit.onpointerdown=e=>startGesture(e,page,hit.dataset.artworkId,'move');
+        hit.onpointerdown=e=>{
+          const element=art.elements.find(el=>el.id===hit.dataset.artworkId);
+          if(e.button===0&&element?.kind==='text'&&lastTextTap?.id===element.id&&lastTextTap.page===page.id&&performance.now()-lastTextTap.time<550&&Math.hypot(e.clientX-lastTextTap.x,e.clientY-lastTextTap.y)<12){
+            e.preventDefault();e.stopPropagation();lastTextTap=null;openInlineEditor(page,element);return;
+          }
+          lastTextTap=null;startGesture(e,page,hit.dataset.artworkId,'move');
+        };
+        hit.onkeydown=e=>{
+          if(!['Enter','F2'].includes(e.key))return;
+          const element=art.elements.find(el=>el.id===hit.dataset.artworkId);
+          if(element?.kind==='text'){e.preventDefault();e.stopPropagation();openInlineEditor(page,element);}
+        };
         hit.ondragstart=e=>{e.preventDefault();e.stopPropagation();};
       });
     });
   };
+  function updateArtworkText(el,value){
+    if(el.text===value)return;
+    rememberSourceStyles(el);
+    if(el.textStyles)el.textStyles=remapStyles(el.text,value,el.textStyles);
+    if(el.sourceStyles)el.sourceStyles=remapStyles(el.text,value,el.sourceStyles);
+    el.text=value;el.fit=false;
+  }
+  function openInlineEditor(page,element){
+    if(inlineEdit||gesture||element.kind!=='text')return;
+    state.selected=page.id;selectedId=element.id;renderScreenList();renderEditor();renderPreview();
+    const node=[...document.querySelectorAll('.artwork-page')].find(n=>n.dataset.selectPage===page.id);
+    if(!node)return;
+    const art=page.artwork,sx=state.w/art.width,sy=state.h/art.height,box=bounds(element,elementHeight(element));
+    const input=document.createElement('textarea');
+    input.className='artwork-inline-input';input.value=String(element.text||'');input.setAttribute('aria-label','Edytuj tekst na stronie');input.title='Esc – anuluj; Ctrl/⌘+Enter – zatwierdź';
+    input.spellcheck=true;input.setAttribute('data-html2canvas-ignore','true');
+    Object.assign(input.style,{left:box.x*sx+'px',top:box.y*sy+'px',width:Math.max(20,box.width*sx)+'px',height:Math.max(24,box.height*sy)+'px',fontSize:number(element.fontSize,12,1,300)*sy+'px',lineHeight:String(number(element.lineHeight,1.5,.5,5)),color:color(element.color),letterSpacing:number(element.letterSpacing,0,-20,100)*sx+'px'});
+    if(element.rotation){input.style.transform='rotate('+number(element.rotation,0,-360,360)+'deg)';input.style.transformOrigin='0 '+number(element.fontSize,12)*sy+'px';}
+    const image=node.querySelector('.artwork-sheet');
+    // Hide the underlying text while the native text field is being edited.
+    image.src=svgUrl({...page,artwork:{...art,elements:art.elements.filter(el=>el!==element)}});
+    node.querySelector('.artwork-selection')?.remove();
+    node.querySelector('.artwork-hit-layer').append(input);
+    const originalState=state;
+    inlineEdit={input};
+    function finish(commit){
+      if(inlineEdit?.input!==input)return;
+      inlineEdit=null;
+      if(commit&&state===originalState&&art.elements.includes(element)&&input.value!==element.text){checkpoint();updateArtworkText(element,input.value);}
+      input.remove();renderEditor();renderPreview();
+    }
+    input.addEventListener('input',()=>{input.style.height=Math.min(Math.max(24,(art.height-box.y)*sy),Math.max(24,box.height*sy,input.scrollHeight))+'px';});
+    for(const type of ['pointerdown','click','dblclick','dragstart'])input.addEventListener(type,e=>e.stopPropagation());
+    input.addEventListener('keydown',e=>{
+      e.stopPropagation();
+      if(e.key==='Escape'){e.preventDefault();finish(false);}
+      else if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();finish(true);}
+    });
+    input.addEventListener('blur',()=>finish(true),{once:true});
+    input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length);
+  }
   function drawHandles(node,element,art){
     node.querySelector('.artwork-selection')?.remove();
     const box=bounds(element,elementHeight(element)),sx=state.w/art.width,sy=state.h/art.height;
@@ -200,6 +252,11 @@
     const handles=element.rotation?[]:[['w','Zmień szerokość z lewej'],['e','Zmień szerokość z prawej'],['s','Zmień wysokość ramki'],['se','Zmień rozmiar ramki']];
     overlay.innerHTML=handles.map(([handle,label])=>'<button type="button" class="artwork-resize artwork-resize-'+handle+'" data-artwork-resize="'+handle+'" aria-label="'+label+'" title="'+label+'"></button>').join('');
     node.querySelector('.artwork-hit-layer').append(overlay);
+    if(element.kind==='text'){
+      const edit=document.createElement('button');edit.type='button';edit.className='artwork-swap';edit.textContent='Edytuj tekst';
+      edit.onpointerdown=e=>e.stopPropagation();edit.ondragstart=e=>{e.preventDefault();e.stopPropagation();};
+      edit.onclick=e=>{e.stopPropagation();openInlineEditor(state.screens.find(p=>p.id===node.dataset.selectPage),element);};overlay.append(edit);
+    }
     if(element.kind==='image'){
       const swap=document.createElement('button');swap.type='button';swap.className='artwork-swap';swap.textContent='Podmień';swap.setAttribute('aria-label','Podmień wybrany obrazek');
       swap.onpointerdown=e=>e.stopPropagation();swap.ondragstart=e=>{e.preventDefault();e.stopPropagation();};
@@ -244,6 +301,7 @@
       document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',up);document.removeEventListener('pointercancel',cancel);document.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancel);
       if(node.hasPointerCapture(pointerId))node.releasePointerCapture(pointerId);
       gesture=null;
+      if(commit&&!moved&&handle==='move'&&element.kind==='text')lastTextTap={id:element.id,page:page.id,time:performance.now(),x:origin.x,y:origin.y};
       if(commit&&moved&&state===originalState&&art.elements.includes(element)&&JSON.stringify(draft)!==JSON.stringify(original)){checkpoint();if(handle==='move'&&element.kind==='bubble')for(const child of art.elements.filter(e=>e.bubbleId===id)){child.x+=draft.x-original.x;child.y+=draft.y-original.y;}Object.assign(element,draft);}
       renderEditor();renderPreview();
       // Pointer capture ends before click dispatch: don't select an underlying block.
@@ -263,7 +321,7 @@
     if(!selected(page)) selectedId=fields[0]?.id||'';
     const el=selected(page);
     const compact=el?removalPlan(fields,el.id,elementHeight):{shift:0,ids:[]};
-    $('editor').innerHTML='<div class="brand-note">Kliknij blok na stronie. Przeciągnij jego środek, aby go przesunąć, lub uchwyt ramki, aby zmienić rozmiar. Tekst zawija się do szerokości ramki; jej wysokość rośnie, jeśli treść potrzebuje więcej miejsca. Esc anuluje przeciąganie. Zdjęcia i ikony z aktywną ramką podmienisz przyciskiem „Podmień”. Dekoracje strony pozostają w tle.</div>'+(page.artwork.version<3?'<button type="button" id="artworkEnableGraphics" class="secondary full">Uaktywnij zdjęcia i ikony w starszej kopii</button><div id="artworkUpgradeStatus" class="status" role="status"></div>':'')+'<label>Element</label><select id="artworkSelect">'+fields.map((e,i)=>'<option value="'+escapeXml(e.id)+'" '+(e.id===selectedId?'selected':'')+'>'+(i+1)+'. '+escapeXml((e.text||'Obrazek').slice(0,80))+'</option>').join('')+'</select><div class="actions"><button type="button" id="artworkAddText" class="mini secondary">+ Tekst</button><button type="button" id="artworkAddLink" class="mini secondary">+ Obszar linku</button><button type="button" id="artworkDelete" class="mini danger" '+(!el?'disabled':'')+'>Usuń element</button><button type="button" id="artworkDeleteCompact" class="mini secondary" '+(!compact.ids.length?'disabled':'')+'>Usuń i dosuń poniżej ('+compact.ids.length+')</button></div><p class="import-note">Dosuwanie obejmuje osobne elementy w tej samej kolumnie, do najbliższego bloku przecinającego kolumnę. Wspólne tło pozostaje nieruchome. Osobne zdjęcia i ikony możesz usuwać lub podmieniać.</p><label>Dodaj obrazek</label><input type="file" id="artworkImage" accept="image/png,image/jpeg,image/webp">'+(el?'<label>'+(el.kind==='text'?'Treść całego bloku':'Nazwa elementu')+'</label><textarea id="artworkText">'+escapeXml(el.text||'')+'</textarea>'+(el.kind==='text'?'<div class="artwork-format-toolbar" role="group" aria-label="Formatowanie zaznaczenia"><button type="button" id="artworkBold" class="mini secondary" aria-label="Pogrub zaznaczenie" aria-pressed="false"><b>B</b></button><label>Kolor zaznaczenia<input type="color" id="artworkSelectionColor" value="#1d1e3c"></label><button type="button" id="artworkApplyColor" class="mini secondary">Zastosuj kolor</button><button type="button" id="artworkClearFormat" class="mini ghost">Wyczyść formatowanie</button></div><p id="artworkSelectionNote" class="import-note" aria-live="polite">Zaznacz fragment tekstu powyżej, a następnie wybierz formatowanie. Efekt zobaczysz na stronie.</p>':'')+(el.kind==='image'?'<label>Podmień wybrany obrazek<input type="file" id="artworkReplaceImage" accept="image/png,image/jpeg,image/webp"></label><p class="import-note">Nowy obrazek zachowa ramkę, położenie i link wybranego elementu.</p><p id="artworkImageStatus" class="status" role="status"></p>':'')+'<div class="artwork-controls">'+[['x','X'],['y','Y'],['width','Szerokość'],...(el.kind!=='text'?[['height','Wysokość']]:[['boxHeight','Wysokość ramki (min.)'],['fontSize','Rozmiar tekstu'],['lineHeight','Interlinia'],['letterSpacing','Odstęp między literami']])].map(([key,label])=>'<label>'+label+'<input type="number" step="0.1" data-artwork-key="'+key+'" value="'+number(el[key],key==='lineHeight'?1.5:0)+'"></label>').join('')+'</div>'+(el.kind==='bubble'?'<label>Kolor dymku <input type="color" id="artworkColor" value="'+color(el.color)+'"></label>':el.kind!=='text'?'':'<label>Kolor bazowy tekstu <input type="color" id="artworkColor" value="'+color(el.color)+'"></label><label><input type="checkbox" id="artworkFit" '+(el.fit?'checked':'')+'> Zachowaj szerokość oryginalnego wiersza</label>')+'<label>Link (opcjonalnie)</label><input id="artworkLink" type="text" placeholder="https://www.doctor.one" value="'+escapeXml(el.link||'')+'"><div id="artworkLinkNote" class="status"></div><label>Margines obszaru linku <input id="artworkLinkPadding" type="number" min="0" max="100" value="'+number(el.linkPadding,0,0,100)+'"></label><p class="import-note">Link będzie klikalny w wyeksportowanym PDF-ie. Dla przycisku w tle dodaj obszar linku i ustaw jego położenie oraz rozmiar.</p>':'');
+    $('editor').innerHTML='<div class="brand-note">Kliknij blok na stronie. Dwuklik w tekst lub przycisk „Edytuj tekst” otwiera edycję na stronie. Kliknięcie poza polem zapisuje zmianę, Esc ją anuluje. Przeciągnij jego środek, aby go przesunąć, lub uchwyt ramki, aby zmienić rozmiar. Tekst zawija się do szerokości ramki; jej wysokość rośnie, jeśli treść potrzebuje więcej miejsca. Esc anuluje przeciąganie. Zdjęcia i ikony z aktywną ramką podmienisz przyciskiem „Podmień”. Dekoracje strony pozostają w tle.</div>'+(page.artwork.version<3?'<button type="button" id="artworkEnableGraphics" class="secondary full">Uaktywnij zdjęcia i ikony w starszej kopii</button><div id="artworkUpgradeStatus" class="status" role="status"></div>':'')+'<label>Element</label><select id="artworkSelect">'+fields.map((e,i)=>'<option value="'+escapeXml(e.id)+'" '+(e.id===selectedId?'selected':'')+'>'+(i+1)+'. '+escapeXml((e.text||'Obrazek').slice(0,80))+'</option>').join('')+'</select><div class="actions"><button type="button" id="artworkAddText" class="mini secondary">+ Tekst</button><button type="button" id="artworkAddLink" class="mini secondary">+ Obszar linku</button><button type="button" id="artworkDelete" class="mini danger" '+(!el?'disabled':'')+'>Usuń element</button><button type="button" id="artworkDeleteCompact" class="mini secondary" '+(!compact.ids.length?'disabled':'')+'>Usuń i dosuń poniżej ('+compact.ids.length+')</button></div><p class="import-note">Dosuwanie obejmuje osobne elementy w tej samej kolumnie, do najbliższego bloku przecinającego kolumnę. Wspólne tło pozostaje nieruchome. Osobne zdjęcia i ikony możesz usuwać lub podmieniać.</p><label>Dodaj obrazek</label><input type="file" id="artworkImage" accept="image/png,image/jpeg,image/webp">'+(el?'<label>'+(el.kind==='text'?'Treść całego bloku':'Nazwa elementu')+'</label><textarea id="artworkText">'+escapeXml(el.text||'')+'</textarea>'+(el.kind==='text'?'<div class="artwork-format-toolbar" role="group" aria-label="Formatowanie zaznaczenia"><button type="button" id="artworkBold" class="mini secondary" aria-label="Pogrub zaznaczenie" aria-pressed="false"><b>B</b></button><label>Kolor zaznaczenia<input type="color" id="artworkSelectionColor" value="#1d1e3c"></label><button type="button" id="artworkApplyColor" class="mini secondary">Zastosuj kolor</button><button type="button" id="artworkClearFormat" class="mini ghost">Wyczyść formatowanie</button></div><p id="artworkSelectionNote" class="import-note" aria-live="polite">Zaznacz fragment tekstu powyżej, a następnie wybierz formatowanie. Efekt zobaczysz na stronie.</p>':'')+(el.kind==='image'?'<label>Podmień wybrany obrazek<input type="file" id="artworkReplaceImage" accept="image/png,image/jpeg,image/webp"></label><p class="import-note">Nowy obrazek zachowa ramkę, położenie i link wybranego elementu.</p><p id="artworkImageStatus" class="status" role="status"></p>':'')+'<div class="artwork-controls">'+[['x','X'],['y','Y'],['width','Szerokość'],...(el.kind!=='text'?[['height','Wysokość']]:[['boxHeight','Wysokość ramki (min.)'],['fontSize','Rozmiar tekstu'],['lineHeight','Interlinia'],['letterSpacing','Odstęp między literami']])].map(([key,label])=>'<label>'+label+'<input type="number" step="0.1" data-artwork-key="'+key+'" value="'+number(el[key],key==='lineHeight'?1.5:0)+'"></label>').join('')+'</div>'+(el.kind==='bubble'?'<label>Kolor dymku <input type="color" id="artworkColor" value="'+color(el.color)+'"></label>':el.kind!=='text'?'':'<label>Kolor bazowy tekstu <input type="color" id="artworkColor" value="'+color(el.color)+'"></label><label><input type="checkbox" id="artworkFit" '+(el.fit?'checked':'')+'> Zachowaj szerokość oryginalnego wiersza</label>')+'<label>Link (opcjonalnie)</label><input id="artworkLink" type="text" placeholder="https://www.doctor.one" value="'+escapeXml(el.link||'')+'"><div id="artworkLinkNote" class="status"></div><label>Margines obszaru linku <input id="artworkLinkPadding" type="number" min="0" max="100" value="'+number(el.linkPadding,0,0,100)+'"></label><p class="import-note">Link będzie klikalny w wyeksportowanym PDF-ie. Dla przycisku w tle dodaj obszar linku i ustaw jego położenie oraz rozmiar.</p>':'');
     if($('artworkEnableGraphics'))$('artworkEnableGraphics').onclick=async()=>{
       const button=$('artworkEnableGraphics'),status=$('artworkUpgradeStatus');button.disabled=true;status.textContent='Sprawdzam dostępne grafiki…';
       try{const count=await enableSourceGraphics();if(!count)status.textContent='Nie znaleziono pasującej aktualizacji tła. Wybierz najnowszą wersję szablonu z biblioteki.';}

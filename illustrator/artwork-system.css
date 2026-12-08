@@ -28,3 +28,6 @@
 
 .artwork-swap{position:absolute;left:0;bottom:calc(100% + 10px);pointer-events:auto;padding:6px 10px;white-space:nowrap;background:#3f506e;color:white;border:1px solid white;border-radius:7px;box-shadow:0 2px 6px #0003;cursor:pointer}
 .artwork-hit[aria-label^="Edytuj: Ikona"]{min-width:8px;min-height:8px}
+
+.artwork-inline-input{position:absolute;z-index:10;display:block;box-sizing:border-box;min-height:0!important;max-width:none!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;outline:2px solid #636fa7!important;background:transparent!important;box-shadow:none!important;resize:none!important;overflow:auto;white-space:pre-wrap;font-family:"Libre Franklin",Arial,sans-serif;touch-action:auto;user-select:text;caret-color:#636fa7}
+.artwork-inline-input:focus{outline:2px solid #636fa7!important}
