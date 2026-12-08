@@ -569,8 +569,34 @@
     }
     await document.fonts.ready;
     await Promise.all([...document.querySelectorAll('.artwork-sheet')].map(image=>image.decode()));
-    const bytes=await baseMakePdf();
-    const doc=await PDFLib.PDFDocument.load(bytes);
+    // Export each artwork directly from the same SVG as the editor, at 4x
+    // native PDF resolution. No DOM screenshot, CSS scaling or JPEG compression.
+    let doc;
+    if(state.screens.length && state.screens.every(p=>p.artwork)){
+      doc=await PDFLib.PDFDocument.create();
+      for(const source of state.screens){
+        const art=source.artwork,w=number(art.width,595,1),h=number(art.height,842,1);
+        const scale=Math.min(4,8192/Math.max(w,h),Math.sqrt(22000000/(w*h)));
+        const cw=Math.ceil(w*scale),ch=Math.ceil(h*scale);
+        const svg=cleanXml(svgFor(source)).replace(/^<svg([^>]*?) width="[^"]+" height="[^"]+"/,(_,attrs)=>'<svg'+attrs+' width="'+cw+'" height="'+ch+'"');
+        const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
+        const canvas=document.createElement('canvas');canvas.width=cw;canvas.height=ch;
+        try{
+          const img=new Image();img.src=url;await img.decode();
+          const ctx=canvas.getContext('2d',{alpha:false});ctx.fillStyle='#fff';ctx.fillRect(0,0,cw,ch);ctx.drawImage(img,0,0,cw,ch);
+          const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Nie udało się zapisać strony PDF.')),'image/png'));
+          const png=await doc.embedPng(await blob.arrayBuffer());
+          const page=doc.addPage([w,h]);page.drawImage(png,{x:0,y:0,width:w,height:h});
+        }finally{URL.revokeObjectURL(url);canvas.width=canvas.height=1;}
+      }
+      const name=$('projectName').value.trim()||state.name||'Materiał';
+      const project=new TextEncoder().encode(JSON.stringify({...cloneState(),name}));
+      await doc.attach(project,'pdf-mobile-generator-project.json',{mimeType:'application/json',description:'Editable project for PDF mobile generator'});
+      doc.setTitle(name);doc.setCreator('PDF mobile generator - Doctor.One');
+    }else{
+      const bytes=await baseMakePdf();
+      doc=await PDFLib.PDFDocument.load(bytes);
+    }
     for(let i=0;i<state.screens.length;i++){
       const source=state.screens[i],art=source.artwork;
       if(!art)continue;
