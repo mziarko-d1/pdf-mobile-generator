@@ -27,6 +27,46 @@
     if(element.colorOverride)styles=styles.map(({color,...rest})=>rest);
     return runs(String(element.text||''),[...styles,...(element.textStyles||[])]);
   }
+  // Use full Unicode Libre Franklin for edited runs. Adobe's PDF subsets
+  // have different outlines but frequently all claim the same "Thin" name.
+  const fullFonts=window.ArtworkLibreFranklin;
+  const fontMatchCache=new WeakMap();
+  const fullFamily='ArtworkLibreFranklin';
+  function matchFont(key){
+    const f=(state.artworkFonts||{})[key];
+    if(!fullFonts)return null;
+    if(!f)return {weight:400,italic:false};
+    if(fontMatchCache.has(f))return fontMatchCache.get(f);
+    let raw='';try{raw=atob(f.data.split(',')[1]).replace(/\0/g,'');}catch{}
+    const isLibre=/Libre\s*Franklin/i.test(raw);
+    const values=Object.entries(f.advance||{}).filter(([c,v])=>/^[A-Za-z]$/.test(c)&&Number.isFinite(v));
+    let best={error:Infinity,weight:400,italic:false};
+    for(const [kind,desc] of Object.entries(fullFonts)){
+      if(/Italic/i.test(raw)&&kind!=='italic')continue;
+      if(isLibre&&!/Italic/i.test(raw)&&kind==='italic')continue;
+      for(const [w,profile] of Object.entries(desc.profiles)){
+        const diffs=values.filter(([c])=>Number.isFinite(profile[c])).map(([c,v])=>(profile[c]-v)**2);
+        const error=diffs.length>=3?diffs.reduce((n,v)=>n+v,0)/diffs.length:Infinity;
+        if(error<best.error)best={error,weight:Number(w),italic:kind==='italic'};
+      }
+    }
+    const match=isLibre||best.error<0.000025?best:null;
+    fontMatchCache.set(f,match);return match;
+  }
+  function unicodeStyle(key,bold){
+    const s=matchFont(key);if(!s)return null;
+    return {weight:bold===true?Math.max(700,s.weight):s.weight,italic:s.italic};
+  }
+  function unicodeMeasure(text,key,bold,size){
+    const s=unicodeStyle(key,bold);if(!s)return null;
+    measure.font=(s.italic?'italic ':'')+s.weight+' '+size+'px '+fullFamily;
+    return measure.measureText(text).width;
+  }
+  const fullFontsReady=fullFonts?Promise.all(Object.entries(fullFonts).map(async ([kind,f])=>{
+    const face=new FontFace(fullFamily,'url('+f.data+')',{weight:'100 900',style:kind});
+    await face.load();document.fonts.add(face);
+  })):Promise.resolve();
+  fullFontsReady.then(()=>renderPreview()).catch(console.error);
   function flowLines(element){
     const text=String(element.text||''),width=number(element.width,200,4,10000),size=number(element.fontSize,12,1,300),styles=styledRuns(element);
     function widthOf(start,end){
@@ -35,7 +75,7 @@
         const left=Math.max(start,run.start),right=Math.min(end,run.end);if(right<=left)continue;
         const font=run.style.font??element.font;
         measure.font=(run.style.bold?'bold ':'')+size+'px '+fontFamily({font})+',Arial';
-        total+=measure.measureText(glyphText(text.slice(left,right),(state.artworkFonts||{})[font])).width;
+        total+=unicodeMeasure(text.slice(left,right),font,run.style.bold,size)??measure.measureText(glyphText(text.slice(left,right),(state.artworkFonts||{})[font])).width;
       }
       return total+Math.max(0,[...text.slice(start,end)].length-1)*number(element.letterSpacing,0,-20,100);
     }
@@ -71,6 +111,8 @@
     const end=start+text.length;
     return styledRuns(element).filter(run=>run.end>start&&run.start<end).map(run=>{
       const font=run.style.font??element.font;
+      const text=String(element.text).slice(Math.max(start,run.start),Math.min(end,run.end)),s=unicodeStyle(font,run.style.bold);
+      if(s)return '<tspan font-family="'+fullFamily+'" font-weight="'+s.weight+'" font-style="'+(s.italic?'italic':'normal')+'" fill="'+color(run.style.color||element.color)+'">'+escapeXml(text)+'</tspan>';
       return '<tspan font-family="'+fontFamily({font})+',Arial" font-weight="'+(run.style.bold?'700':'400')+'" fill="'+color(run.style.color||element.color)+'">'+glyphMarkup(String(element.text).slice(Math.max(start,run.start),Math.min(end,run.end)),(state.artworkFonts||{})[font])+'</tspan>';
     }).join('');
   }
@@ -123,10 +165,12 @@
         for(const ch of row){
           const style=allStyles[offset]||{},key=style.font??element.font,font=fonts[key],mapped=font?.map?.[ch],valid=!!(mapped&&!invalidXml.test(mapped));
           const fs=size;
-          add(ch,x,baseline,fs,key,style.color||element.color,style.bold);
+          const s=unicodeStyle(key,style.bold);
+          if(s){if(!/^\s$/u.test(ch))parts.push('<text x="'+x+'" y="'+baseline+'" font-family="'+fullFamily+'" font-weight="'+s.weight+'" font-style="'+(s.italic?'italic':'normal')+'" font-size="'+fs+'" fill="'+color(style.color||element.color)+'">'+escapeXml(ch)+'</text>');}
+          else add(ch,x,baseline,fs,key,style.color||element.color,style.bold);
           const advance=font?.advance?.[ch];
           measure.font=(style.bold?'bold ':'')+fs+'px '+(valid?family(key):'Arial');
-          const w=Number.isFinite(advance)?advance*fs:measure.measureText(valid?mapped:ch).width;
+          const w=unicodeMeasure(ch,key,style.bold,fs)??(Number.isFinite(advance)?advance*fs:measure.measureText(valid?mapped:ch).width);
           x+=w+tracking;offset+=ch.length;
         }
         offset++;baseline+=size*number(element.lineHeight,1.5,.5,5);
@@ -145,6 +189,7 @@
       for(const run of [...(el.sourceStyles||[]),...(el.textStyles||[])])if(run.font)usedFonts.add(run.font);
     }
     let css='';
+    if(fullFonts&&artwork.elements.some(e=>e.kind==='text'&&!originalLayout(e)))for(const [kind,f] of Object.entries(fullFonts))css+='@font-face{font-family:'+fullFamily+';src:url('+f.data+');font-weight:100 900;font-style:'+kind+';}';
     for(const [key,font] of Object.entries(fonts)){
       if(!usedFonts.has(key))continue;
       const data=fontData(font.data);
@@ -249,7 +294,7 @@
     rememberSourceStyles(el);
     if(el.textStyles)el.textStyles=remapStyles(el.text,value,el.textStyles);
     if(el.sourceStyles)el.sourceStyles=remapStyles(el.text,value,el.sourceStyles);
-    el.text=value;el.fit=false;
+    el.text=value.normalize('NFC');el.fit=false;
   }
   function openInlineEditor(page,element){
     if(inlineEdit||gesture||element.kind!=='text')return;
@@ -261,6 +306,7 @@
     input.className='artwork-inline-input';input.value=String(element.text||'');input.setAttribute('aria-label','Edytuj tekst na stronie');input.title='Esc – anuluj; Ctrl/⌘+Enter – zatwierdź';
     input.spellcheck=true;input.setAttribute('data-html2canvas-ignore','true');
     Object.assign(input.style,{left:box.x*sx+'px',top:box.y*sy+'px',width:Math.max(20,box.width*sx)+'px',height:Math.max(24,box.height*sy)+'px',fontSize:number(element.fontSize,12,1,300)*sy+'px',lineHeight:String(number(element.lineHeight,1.5,.5,5)),color:color(element.color),letterSpacing:number(element.letterSpacing,0,-20,100)*sx+'px'});
+    const style=unicodeStyle(element.font,false);if(style){input.style.fontFamily=fullFamily;input.style.fontWeight=String(style.weight);input.style.fontStyle=style.italic?'italic':'normal';}
     if(element.rotation){input.style.transform='rotate('+number(element.rotation,0,-360,360)+'deg)';input.style.transformOrigin='0 '+number(element.fontSize,12)*sy+'px';}
     const image=node.querySelector('.artwork-sheet');
     // Hide the underlying text while the native text field is being edited.
@@ -567,6 +613,7 @@
     for(const page of state.screens)for(const el of page.artwork?.elements||[]){
       if(el.link&&!safeLink(el.link))throw Error('Popraw nieprawidłowy link w elemencie „'+String(el.text||'').slice(0,50)+'”.');
     }
+    await fullFontsReady;
     await document.fonts.ready;
     await Promise.all([...document.querySelectorAll('.artwork-sheet')].map(image=>image.decode()));
     // Export each artwork directly from the same SVG as the editor, at 4x
@@ -576,7 +623,7 @@
       doc=await PDFLib.PDFDocument.create();
       for(const source of state.screens){
         const art=source.artwork,w=number(art.width,595,1),h=number(art.height,842,1);
-        const scale=Math.min(4,8192/Math.max(w,h),Math.sqrt(22000000/(w*h)));
+        const scale=Math.min(6,8192/Math.max(w,h),Math.sqrt(22000000/(w*h)));
         const cw=Math.ceil(w*scale),ch=Math.ceil(h*scale);
         const svg=cleanXml(svgFor(source)).replace(/^<svg([^>]*?) width="[^"]+" height="[^"]+"/,(_,attrs)=>'<svg'+attrs+' width="'+cw+'" height="'+ch+'"');
         const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
