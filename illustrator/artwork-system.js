@@ -16,7 +16,7 @@
   const selected=page=>(page.artwork.elements||[]).find(e=>e.id===selectedId);
   const fontFamily=element=>element.font?family(element.font):'Arial';
   const measure=document.createElement('canvas').getContext('2d');
-  const {safeLink,groupElements,linkRect,bounds,resizeElement,removalPlan}=window.ArtworkLayout;
+  const {safeLink,restoreTrackedText,groupElements,linkRect,bounds,resizeElement,removalPlan}=window.ArtworkLayout;
   const originalLayout=element=>element.originalLines?.length&&element.text===element.originalText&&!element.layoutEdited;
   const {applyStyle,remapStyles,runs,originalOffsets,sourceStyles,cells}=window.ArtworkText;
   function rememberSourceStyles(element){
@@ -472,7 +472,7 @@
               if(f?.data){let binary='';for(const b of f.data)binary+=String.fromCharCode(b);fonts[key]={data:'data:font/ttf;base64,'+btoa(binary),map:{}};}
             }
             if(fonts[key])glyphs.forEach(g=>{if(g.unicode&&g.fontChar)fonts[key].map[g.unicode]=g.fontChar;});
-            runs.push({text:glyphs.map(g=>g.unicode||'').join('').normalize('NFKC').trim(),color:ink,font:fontName});
+            runs.push({text:glyphs.map(g=>g.unicode||'').join('').normalize('NFKC').trim(),color:ink,font:fontName,glyphs:args[0]||[]});
           }
         });
         const elements=[];
@@ -480,10 +480,10 @@
           if(!item.str?.trim())continue;
           const tx=pdfjsLib.Util.transform(viewport.transform,item.transform),size=Math.hypot(tx[2],tx[3]);
           const run=runs.find(r=>r.font===item.fontName&&r.text===item.str.normalize('NFKC').trim());
-          elements.push({id:uid('art'),kind:'text',text:item.str,x:tx[4],y:tx[5],width:Math.max(4,item.width),fontSize:size,lineHeight:1.4,color:run?.color||'#1d1e3c',font:fonts[prefix+'_'+item.fontName]?prefix+'_'+item.fontName:'',rotation:Math.atan2(tx[1],tx[0])*180/Math.PI,fit:true});
+          elements.push({id:uid('art'),kind:'text',text:item.str,pdfFont:item.fontName,x:tx[4],y:tx[5],width:Math.max(4,item.width),fontSize:size,lineHeight:1.4,color:run?.color||'#1d1e3c',font:fonts[prefix+'_'+item.fontName]?prefix+'_'+item.fontName:'',rotation:Math.atan2(tx[1],tx[0])*180/Math.PI,fit:true});
         }
         layouts.push({width:viewport.width,height:viewport.height,transform:viewport.transform,texts:elements});
-        screens.push({id:uid('p'),type:'artwork',title:'Strona '+pageNo,blocks:[],artwork:{version:4,width:viewport.width,height:viewport.height,background:'',elements}});
+        screens.push({id:uid('p'),type:'artwork',title:'Strona '+pageNo,blocks:[],artwork:{version:4,width:viewport.width,height:viewport.height,background:'',elements:restoreTrackedText(elements,runs)}});
       }
       $('importStatus').textContent='Oddzielam tekst i dymki od warstwy graficznej…';
       const separated=await window.ArtworkPdfSource.textFreePdf(data,window.PDFLib,layouts);

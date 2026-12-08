@@ -10,6 +10,72 @@
     }catch{}
     return '';
   }
+  // PDF.js inserts synthetic spaces when glyph tracking exceeds its word threshold.
+  // Compare against the actual glyph stream, not an uppercase-text heuristic.
+  function glyphWords(glyphs){
+    const words=[];let word=null,position=0;
+    for(const glyph of glyphs||[]){
+      if(typeof glyph==='number'){position-=glyph/1000;continue;}
+      if(!glyph||typeof glyph.unicode!=='string')continue;
+      const char=glyph.unicode.normalize('NFKC'),width=Number(glyph.width)/1000;
+      if(!Number.isFinite(width))return [];
+      if(/^\s+$/u.test(char)){word=null;position+=width;continue;}
+      if([...char].length!==1)return [];
+      if(!word){word={text:'',start:position,positions:[],end:0};words.push(word);}
+      word.text+=char;word.positions.push(position-word.start);
+      word.end=position-word.start+width;position+=width;
+    }
+    return words;
+  }
+  const compactText=s=>String(s||'').normalize('NFKC').replace(/\s/gu,'');
+  const syntheticSpacing=(item,word)=>/\s/u.test(item.text.trim())&&compactText(item.text)===word.text&&item.text.trim()!==word.text;
+  function restoreTrackedText(elements,runs){
+    const ordered=[...elements].sort((a,b)=>a.y-b.y||a.x-b.x);
+    const source=runs.map(run=>({...run,words:glyphWords(run.glyphs)})).filter(r=>r.words.length).sort((a,b)=>b.words.length-a.words.length);
+    const used=new Set(),out=[];
+    function positions(item,word){
+      const size=item.fontSize,n=word.positions.length;
+      const spacing=n>1?(item.width-word.end*size)/(n-1):0;
+      if(n>1&&(spacing<-.1*size||spacing>.8*size))return null;
+      return {spacing,positions:word.positions.map((x,i)=>x*size+i*spacing)};
+    }
+    for(let i=0;i<ordered.length;i++){
+      const first=ordered[i];if(used.has(first))continue;
+      let match=null;
+      for(const r of source){
+        if(r.font!==first.pdfFont||compactText(first.text)!==r.words[0].text)continue;
+        const items=ordered.slice(i,i+r.words.length);
+        if(items.length!==r.words.length||!items.some((e,j)=>syntheticSpacing(e,r.words[j])))continue;
+        if(!items.every((e,j)=>!used.has(e)&&e.pdfFont===first.pdfFont&&Math.abs(e.y-first.y)<.3&&Math.abs(e.fontSize-first.fontSize)<.15&&compactText(e.text)===r.words[j].text&&(!j||(e.x-(items[j-1].x+items[j-1].width)>=-.5&&e.x-(items[j-1].x+items[j-1].width)<=first.fontSize*1.1))))continue;
+        const geometry=items.map((e,j)=>positions(e,r.words[j]));
+        if(geometry.some(v=>!v))continue;
+        match={items,words:r.words,geometry,color:r.color};break;
+      }
+      // If a source run spans several disconnected regions, still recover an individual tracked word.
+      if(!match&&/\s/u.test(first.text.trim())){
+        for(const r of source){
+          if(r.font!==first.pdfFont)continue;
+          const word=r.words.find(w=>syntheticSpacing(first,w));if(!word)continue;
+          const geometry=positions(first,word);if(!geometry||geometry.spacing<first.fontSize*.05)continue;
+          match={items:[first],words:[word],geometry:[geometry],color:r.color};break;
+        }
+      }
+      if(!match){out.push(first);continue;}
+      const {items,words,geometry,color}=match,chars=[],spacings=[];
+      for(let j=0;j<items.length;j++){
+        if(j)chars.push(items[j-1].x+items[j-1].width-first.x);
+        chars.push(...geometry[j].positions.map(x=>x+items[j].x-first.x));
+        if(words[j].positions.length>1)spacings.push(geometry[j].spacing);
+        used.add(items[j]);
+      }
+      const text=words.map(w=>w.text).join(' '),letterSpacing=spacings.length?spacings.sort((a,b)=>a-b)[Math.floor(spacings.length/2)]:0;
+      const width=items.at(-1).x+items.at(-1).width-first.x;
+      const element={...first,text,originalText:text,color,width,letterSpacing,fit:false,trackedText:true};
+      element.originalLines=[{...element,x:0,y:0,charX:chars}];
+      out.push(element);
+    }
+    return out;
+  }
   function groupElements(elements){
     const result=elements.filter(e=>e.kind!=='text'||e.originalLines?.length).map(e=>({...e}));
     const lines=elements.filter(e=>e.kind==='text'&&!e.originalLines?.length).map(e=>({...e})).sort((a,b)=>a.y-b.y||a.x-b.x);
@@ -82,6 +148,6 @@
     // Move the next block to the removed block's top, closing its trailing gap too.
     return {shift:Math.max(0,moving[0].box.y-box.y),ids:moving.map(({element:e})=>e.id)};
   }
-  const api={safeLink,groupElements,linkRect,bounds,resizeElement,removalPlan};
+  const api={safeLink,restoreTrackedText,groupElements,linkRect,bounds,resizeElement,removalPlan};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ArtworkLayout=api;
 })(typeof window==='undefined'?globalThis:window);
