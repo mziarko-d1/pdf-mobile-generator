@@ -65,7 +65,7 @@
     return out;
   }
   function linesFor(element){
-    return originalLayout(element)?element.originalLines.map(l=>l.text):flowLines(element).map(l=>l.text);
+    return originalLayout(element)?element.originalLines.map(l=>l.text):element.trackedText?String(element.text||'').split('\n'):flowLines(element).map(l=>l.text);
   }
   function formattedMarkup(text,element,start){
     const end=start+text.length;
@@ -93,6 +93,46 @@
   function glyphMarkup(text,font){
     if(!font||!Object.keys(font.map||{}).length) return escapeXml(text);
     return [...text].map(ch=>{const mapped=font.map[ch];return mapped&&!invalidXml.test(mapped)?escapeXml(mapped):'<tspan font-family="Arial">'+escapeXml(ch)+'</tspan>';}).join('');
+  }
+  // A coordinate list on one SVG text span can be reshaped by the renderer,
+  // especially when PDF subset fonts and fallback spaces are mixed. Give each
+  // visible glyph its own independent text node and preserve real word gaps.
+  function trackedGlyphs(element){
+    const fonts=state.artworkFonts||{},size=number(element.fontSize,12,1,300),parts=[];
+    const styles=cells(element.text,element.textStyles);
+    const add=(ch,x,y,fs,key,ink,bold)=>{
+      if(/^\s$/u.test(ch))return;
+      const font=fonts[key],mapped=font?.map?.[ch],valid=!!(mapped&&!invalidXml.test(mapped));
+      const name=valid?family(key):'Arial';
+      parts.push('<text x="'+x+'" y="'+y+'" font-family="'+name+'" font-size="'+fs+'" fill="'+color(ink)+'" font-weight="'+(bold?'700':'400')+'" letter-spacing="0" word-spacing="0">'+escapeXml(valid?mapped:ch)+'</text>');
+    };
+    if(originalLayout(element)){
+      const offsets=originalOffsets(element);
+      element.originalLines.forEach((line,i)=>{
+        [...line.text].forEach((ch,j)=>{
+          const style=styles[offsets?.[i]?.[j]]||{};
+          if(!Number.isFinite(line.charX?.[j]))return;
+          add(ch,number(element.x)+number(line.x)+line.charX[j],number(element.y)+number(line.y),number(line.fontSize,size,1,300),style.font??line.font,style.color||(element.colorOverride?element.color:line.color),style.bold);
+        });
+      });
+    }else{
+      const tracking=number(element.letterSpacing,0,-20,100),source=(element.sourceStyles||[]).map(s=>element.colorOverride?{...s,color:undefined}:s),allStyles=cells(element.text,[...source,...(element.textStyles||[])]);
+      let baseline=number(element.y),offset=0;
+      for(const row of String(element.text||'').split('\n')){
+        let x=number(element.x);
+        for(const ch of row){
+          const style=allStyles[offset]||{},key=style.font??element.font,font=fonts[key],mapped=font?.map?.[ch],valid=!!(mapped&&!invalidXml.test(mapped));
+          const fs=size;
+          add(ch,x,baseline,fs,key,style.color||element.color,style.bold);
+          const advance=font?.advance?.[ch];
+          measure.font=(style.bold?'bold ':'')+fs+'px '+(valid?family(key):'Arial');
+          const w=Number.isFinite(advance)?advance*fs:measure.measureText(valid?mapped:ch).width;
+          x+=w+tracking;offset+=ch.length;
+        }
+        offset++;baseline+=size*number(element.lineHeight,1.5,.5,5);
+      }
+    }
+    return '<g'+(element.rotation?' transform="rotate('+number(element.rotation,0,-360,360)+' '+number(element.x)+' '+number(element.y)+')"':'')+'>'+parts.join('')+'</g>';
   }
   function svgFor(page){
     const artwork=page.artwork,fonts=state.artworkFonts||{};
@@ -128,6 +168,7 @@
         if(src) body+='<image x="'+x+'" y="'+y+'" width="'+number(element.width,100,1)+'" height="'+number(element.height,100,1)+'" href="'+src+'"/>';
         continue;
       }
+      if(element.trackedText){body+=trackedGlyphs(element);continue;}
       const size=number(element.fontSize,12,1,300),font=fonts[element.font];
       let spans;
       if(originalLayout(element)){
@@ -469,9 +510,9 @@
             const glyphs=(args[0]||[]).filter(g=>typeof g==='object'&&g),key=prefix+'_'+fontName;
             if(!fonts[key]){
               const f=page.commonObjs.get(fontName);
-              if(f?.data){let binary='';for(const b of f.data)binary+=String.fromCharCode(b);fonts[key]={data:'data:font/ttf;base64,'+btoa(binary),map:{}};}
+              if(f?.data){let binary='';for(const b of f.data)binary+=String.fromCharCode(b);fonts[key]={data:'data:font/ttf;base64,'+btoa(binary),map:{},advance:{}};}
             }
-            if(fonts[key])glyphs.forEach(g=>{if(g.unicode&&g.fontChar)fonts[key].map[g.unicode]=g.fontChar;});
+            if(fonts[key])glyphs.forEach(g=>{if(g.unicode&&g.fontChar)fonts[key].map[g.unicode]=g.fontChar;if(g.unicode&&Number.isFinite(g.width))fonts[key].advance[g.unicode]=g.width/1000;});
             runs.push({text:glyphs.map(g=>g.unicode||'').join('').normalize('NFKC').trim(),color:ink,font:fontName,glyphs:args[0]||[]});
           }
         });
